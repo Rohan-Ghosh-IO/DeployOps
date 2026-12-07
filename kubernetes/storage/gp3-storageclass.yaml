@@ -1,0 +1,25 @@
+﻿# AWS EBS CSI StorageClass for production workloads
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+
+metadata:
+  name: gp3
+
+# AWS EBS CSI Driver handles volume provisioning
+provisioner: ebs.csi.aws.com
+
+# EBS volume configuration
+parameters:
+  type: gp3
+  fsType: ext4
+  encrypted: "true"
+
+# Delete dynamically provisioned EBS volume
+# when its PVC is deleted (use Retain for critical data).
+reclaimPolicy: Delete
+
+# Create the volume in the same AZ as its consumer Pod.
+volumeBindingMode: WaitForFirstConsumer
+
+# Permit expansion of PVCs without recreating volumes.
+allowVolumeExpansion: true
