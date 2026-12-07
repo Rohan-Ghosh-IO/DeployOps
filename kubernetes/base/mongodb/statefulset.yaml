@@ -1,0 +1,383 @@
+
+# Kubernetes API group/version for StatefulSet.
+# StatefulSet is part of the apps API group.
+apiVersion: apps/v1
+
+# StatefulSet is used for applications that require stable
+# identities, predictable DNS names and persistent storage.
+kind: StatefulSet
+
+metadata:
+  # Name of the StatefulSet.
+  # It creates Pods named mongodb-0, mongodb-1 and mongodb-2.
+  name: mongodb
+
+  # Deploy MongoDB resources inside the dedicated namespace.
+  namespace: mongodb
+
+  # Standard Kubernetes labels for resource identification.
+  labels:
+    app.kubernetes.io/name: mongodb
+    app.kubernetes.io/component: database
+    app.kubernetes.io/part-of: deployops
+
+spec:
+  # Associates this StatefulSet with the Headless Service.
+  # The service provides stable DNS records for individual Pods.
+  serviceName: mongodb-headless
+
+  # Three MongoDB members will form the replica set.
+  # Intended topology: one Primary and two Secondary members.
+  replicas: 3
+
+  # Parallel allows all three Pods to start independently.
+  # We will initialize the MongoDB replica set separately.
+  # This avoids sequential startup dependencies.
+  podManagementPolicy: Parallel
+
+  # The selector determines which Pods belong to this StatefulSet.
+  # These labels MUST match the labels in spec.template.metadata.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mongodb
+
+  # Template defines the specification of every MongoDB Pod.
+  template:
+    metadata:
+      # Labels applied to every MongoDB Pod.
+      # Services and scheduling policies use these labels.
+      labels:
+        app.kubernetes.io/name: mongodb
+        app.kubernetes.io/component: database
+        app.kubernetes.io/part-of: deployops
+
+    spec:
+      # Use the ServiceAccount associated with the MongoDB
+      # EKS Pod Identity IAM role.
+      # This permits the CSI provider to retrieve authorized secrets.
+      serviceAccountName: mongodb-sa
+
+      # Give MongoDB up to 60 seconds to shut down gracefully.
+      # Helps avoid abrupt termination during database operations.
+      terminationGracePeriodSeconds: 60
+
+      # Apply the default seccomp security profile.
+      
+      securityContext:
+        # MongoDB official image runs as UID/GID 999.
+        # Apply this group to mounted volumes so MongoDB
+        # can write to its EBS persistent volume.
+        fsGroup: 999
+
+        # Avoid repeatedly changing volume ownership
+        # when the existing volume already has the right group.
+        fsGroupChangePolicy: OnRootMismatch
+
+        # Restrict potentially unsafe system calls.
+        seccompProfile:
+          type: RuntimeDefault
+
+      # Distribute MongoDB members across availability zones
+      # and worker nodes as evenly as possible.
+      topologySpreadConstraints:
+        # Spread Pods across AWS availability zones.
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+
+          # Prefer spreading, but permit scheduling if perfect
+          # distribution is impossible.
+          whenUnsatisfiable: ScheduleAnyway
+
+          # Select only MongoDB Pods for this distribution rule.
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mongodb
+
+        # Also spread MongoDB Pods across individual worker nodes.
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mongodb
+
+      # Pod anti-affinity discourages multiple MongoDB members
+      # from running on the same worker node.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            # Weight 100 represents the strongest preference.
+            - weight: 100
+              podAffinityTerm:
+                # Compare worker node hostnames.
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: mongodb
+
+      # Init containers run before the main application container.
+      # They must finish successfully before MongoDB starts.
+      initContainers:
+
+        # Prepare secret files for MongoDB.
+        # The original CSI-mounted files remain read-only.
+        - name: prepare-mongodb-secrets
+
+          # Small utility image used for file operations.
+          image: busybox:1.36
+
+          # Reuse the locally cached image when available.
+          imagePullPolicy: IfNotPresent
+
+          # Copy secrets into a runtime volume and configure
+          # MongoDB-compatible file ownership and permissions.
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+
+              # Copy the MongoDB administrator username.
+              cp /mnt/secrets-store/username /runtime-secrets/username
+
+              # Copy the MongoDB administrator password.
+              cp /mnt/secrets-store/password /runtime-secrets/password
+
+              # Copy the replica-set internal authentication key.
+              cp /mnt/secrets-store/keyfile /runtime-secrets/keyfile
+
+              # MongoDB official image uses UID 999 and GID 999.
+              # Transfer ownership to the MongoDB runtime user.
+              chown 999:999 /runtime-secrets/username
+              chown 999:999 /runtime-secrets/password
+              chown 999:999 /runtime-secrets/keyfile
+
+              # Restrict access to the file owner only.
+              # MongoDB requires restrictive keyfile permissions.
+              chmod 0400 /runtime-secrets/username
+              chmod 0400 /runtime-secrets/password
+              chmod 0400 /runtime-secrets/keyfile
+
+          # Init container requires temporary root privileges
+          # for ownership changes.
+          securityContext:
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+
+            # Drop all default Linux capabilities first.
+            capabilities:
+              drop:
+                - ALL
+
+              # Grant only capabilities needed for chown/chmod
+              # operations on the runtime secret files.
+              add:
+                - CHOWN
+                - FOWNER
+
+            seccompProfile:
+              type: RuntimeDefault
+
+          # Resource requests are used by Kubernetes scheduler.
+          # Limits prevent the init container from consuming
+          # excessive CPU or memory.
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+
+          # Volumes required by this init container.
+          volumeMounts:
+            # Original AWS Secrets Manager files.
+            - name: secrets-store
+              mountPath: /mnt/secrets-store
+              readOnly: true
+
+            # Writable runtime copy of the secret files.
+            - name: mongodb-runtime-secrets
+              mountPath: /runtime-secrets
+
+            # Mount the database volume so the MongoDB
+            # official image initialization process can access it.
+            - name: mongodb-data
+              mountPath: /data/db
+
+      # Main application containers.
+      containers:
+
+        # MongoDB database server.
+        - name: mongodb
+
+          # MongoDB 8.0 official Docker image.
+          # Verify this exact image tag is available before deployment.
+          # For production, eventually pin an immutable image digest.
+          image: mongo:8.0.30-noble
+
+          # Pull the image only if it is not already cached.
+          imagePullPolicy: IfNotPresent
+
+          # Arguments passed to the official MongoDB entrypoint.
+          # The entrypoint processes MONGO_INITDB_* variables
+          # before starting mongod.
+          args:
+            - mongod
+            - --config
+            - /etc/mongodb/mongod.conf
+
+          # MongoDB network configuration.
+          ports:
+            - name: mongodb
+              containerPort: 27017
+              protocol: TCP
+
+          # Credentials are read from files instead of being
+          # embedded directly in the Kubernetes manifest.
+          env:
+            # Official MongoDB image initialization variable.
+            # Creates the initial root user when the database
+            # directory is empty and initialization succeeds.
+            - name: MONGO_INITDB_ROOT_USERNAME_FILE
+              value: /etc/mongodb-keyfile/username
+
+            # Reads the root password from the mounted file.
+            - name: MONGO_INITDB_ROOT_PASSWORD_FILE
+              value: /etc/mongodb-keyfile/password
+
+          # Security settings for the MongoDB application process.
+          securityContext:
+            # Prevent execution as root.
+            runAsNonRoot: true
+
+            # UID and GID used by the official MongoDB image.
+            runAsUser: 999
+            runAsGroup: 999
+
+            # Prevent the process from gaining additional privileges.
+            allowPrivilegeEscalation: false
+
+            # Remove unnecessary Linux capabilities.
+            capabilities:
+              drop:
+                - ALL
+
+            seccompProfile:
+              type: RuntimeDefault
+
+          # CPU and memory resource allocation.
+          resources:
+            # Minimum resources reserved by Kubernetes scheduler.
+            requests:
+              cpu: 250m
+              memory: 512Mi
+
+            # Maximum resources permitted for this container.
+            limits:
+              cpu: "1"
+              memory: 1Gi
+
+          # Startup probe gives MongoDB additional time to start.
+          # Liveness and readiness checks are not relied upon
+          # until this startup probe succeeds.
+          startupProbe:
+            tcpSocket:
+              port: mongodb
+            periodSeconds: 10
+            failureThreshold: 30
+
+          # Readiness determines whether the Pod can receive
+          # traffic through a normal Kubernetes Service.
+          readinessProbe:
+            tcpSocket:
+              port: mongodb
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          # Liveness detects a process that is no longer
+          # responding on the MongoDB TCP port.
+          # Kubernetes restarts the container after repeated failure.
+          livenessProbe:
+            tcpSocket:
+              port: mongodb
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          # Mount storage and configuration into the container.
+          volumeMounts:
+
+            # Persistent database directory.
+            - name: mongodb-data
+              mountPath: /data/db
+
+            # MongoDB configuration from the ConfigMap.
+            # Mounted read-only to prevent runtime modification.
+            - name: mongodb-config
+              mountPath: /etc/mongodb
+              readOnly: true
+
+            # Prepared username, password and replica-set keyfile.
+            # Read-only for the MongoDB application container.
+            - name: mongodb-runtime-secrets
+              mountPath: /etc/mongodb-keyfile
+              readOnly: true
+
+      # Pod-level volumes.
+      volumes:
+
+        # AWS Secrets Store CSI volume.
+        # Retrieves secret values from AWS Secrets Manager.
+        - name: secrets-store
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              # Must match metadata.name in SecretProviderClass.
+              secretProviderClass: mongodb-secrets
+
+        # Temporary memory-backed volume for copied credentials.
+        # medium: Memory uses tmpfs rather than ordinary disk.
+        # This reduces persistence of secret copies on node storage.
+        - name: mongodb-runtime-secrets
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+
+        # Read-only MongoDB configuration volume.
+        - name: mongodb-config
+          configMap:
+            # Must match the existing ConfigMap resource name.
+            name: mongodb-configmap
+
+  # StatefulSet automatically creates one PVC per Pod.
+  # Each MongoDB member receives its own independent data volume.
+  volumeClaimTemplates:
+    - metadata:
+        # PVC names become:
+        # mongodb-data-mongodb-0
+        # mongodb-data-mongodb-1
+        # mongodb-data-mongodb-2
+        name: mongodb-data
+
+        labels:
+          app.kubernetes.io/name: mongodb
+          app.kubernetes.io/component: database
+
+      spec:
+        # ReadWriteOnce means the EBS volume can be mounted
+        # read/write by one node at a time.
+        accessModes:
+          - ReadWriteOnce
+
+        # Use our encrypted GP3 StorageClass.
+        # It provisions EBS volumes through the EBS CSI driver.
+        storageClassName: gp3
+
+        # Initial capacity for each MongoDB member.
+        # Total requested storage = 3 members x 5Gi = 15Gi.
+        resources:
+          requests:
+            storage: 5Gi

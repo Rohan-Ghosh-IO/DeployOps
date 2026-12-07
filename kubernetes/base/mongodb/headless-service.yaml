@@ -20,8 +20,8 @@ spec:
       app.kubernetes.io/name: mongodb
 
 
-ports:
-   - name: mongodb
-     port: 27017
-     targetPort: mongodb
-     protocol: TCP
+   ports:
+      - name: mongodb
+        port: 27017
+        targetPort: mongodb
+        protocol: TCP

@@ -8,3 +8,4 @@ resources:
   - secret-provider-class.yaml
   - headless-service.yaml
   - mongodb-service.yaml
+  - statefulset.yaml
