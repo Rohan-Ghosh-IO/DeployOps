@@ -5,3 +5,4 @@ resources:
   - namespace.yaml
   - configmap.yaml
   - serviceaccount.yaml
+  - secret-provider-class.yaml
