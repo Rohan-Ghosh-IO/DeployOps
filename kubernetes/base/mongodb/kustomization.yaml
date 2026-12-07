@@ -6,3 +6,5 @@ resources:
   - configmap.yaml
   - serviceaccount.yaml
   - secret-provider-class.yaml
+  - headless-service.yaml
+  - mongodb-service.yaml
