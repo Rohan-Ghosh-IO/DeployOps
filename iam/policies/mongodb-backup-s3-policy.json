@@ -1,0 +1,39 @@
+
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListOnlyMongoDBBackupObjects",
+      "Effect": "Allow",
+      "Action": [
+        "s3:ListBucket"
+      ],
+      "Resource": "arn:aws:s3:::deployops-mongodb-backups-240071959710",
+      "Condition": {
+        "StringLike": {
+          "s3:prefix": [
+            "mongodb/",
+            "mongodb/*"
+          ]
+        }
+      }
+    },
+    {
+      "Sid": "GetBackupBucketLocation",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetBucketLocation"
+      ],
+      "Resource": "arn:aws:s3:::deployops-mongodb-backups-240071959710"
+    },
+    {
+      "Sid": "UploadAndRestoreMongoDBBackups",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject"
+      ],
+      "Resource": "arn:aws:s3:::deployops-mongodb-backups-240071959710/mongodb/*"
+    }
+  ]
+}
