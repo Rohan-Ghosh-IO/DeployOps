@@ -10,3 +10,4 @@ resources:
   - mongodb-service.yaml
   - statefulset.yaml
   - backup-serviceaccount.yaml
+  - backup-secret-provider-class.yaml
