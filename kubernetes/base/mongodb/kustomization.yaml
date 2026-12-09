@@ -9,3 +9,4 @@ resources:
   - headless-service.yaml
   - mongodb-service.yaml
   - statefulset.yaml
+  - backup-serviceaccount.yaml
