@@ -11,3 +11,4 @@ resources:
   - statefulset.yaml
   - backup-serviceaccount.yaml
   - backup-secret-provider-class.yaml
+  - backup-cronjob.yaml

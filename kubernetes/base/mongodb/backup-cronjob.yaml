@@ -1,0 +1,123 @@
+
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mongodb-backup
+  namespace: mongodb
+  labels:
+    app.kubernetes.io/name: mongodb
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/part-of: deployops
+
+spec:
+  # Run every day at 2:00 AM Indian Standard Time.
+  schedule: "0 2 * * *"
+  timeZone: "Asia/Kolkata"
+
+  # Never run two backups simultaneously.
+  concurrencyPolicy: Forbid
+
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 600
+
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 7200
+      ttlSecondsAfterFinished: 604800
+
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: mongodb
+            app.kubernetes.io/component: backup
+
+        spec:
+          serviceAccountName: mongodb-backup-sa
+
+          
+
+          restartPolicy: OnFailure
+          terminationGracePeriodSeconds: 30
+
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            fsGroup: 999
+            seccompProfile:
+              type: RuntimeDefault
+
+          initContainers:
+            - name: prepare-backup-secrets
+              image: busybox:1.36
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  cp /mnt/secrets-source/username /mnt/secrets-store/username
+                  cp /mnt/secrets-source/password /mnt/secrets-store/password
+                  chown 999:999 /mnt/secrets-store/username /mnt/secrets-store/password
+                  chmod 0400 /mnt/secrets-store/username /mnt/secrets-store/password
+
+              securityContext:
+                runAsNonRoot: false
+                runAsUser: 0
+                runAsGroup: 0
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+                  add: ["CHOWN", "FOWNER"]
+                seccompProfile:
+                  type: RuntimeDefault
+
+              volumeMounts:
+                - name: backup-secrets-source
+                  mountPath: /mnt/secrets-source
+                  readOnly: true
+                - name: backup-secrets-runtime
+                  mountPath: /mnt/secrets-store
+
+          containers:
+            - name: mongodb-backup
+              image: staylearner/deployops-mongodb-backup:v3
+              imagePullPolicy: IfNotPresent
+
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                  ephemeral-storage: 1Gi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+                  ephemeral-storage: 20Gi
+
+              volumeMounts:
+                - name: backup-secrets-runtime
+                  mountPath: /mnt/secrets-store
+                  readOnly: true
+                - name: backup-storage
+                  mountPath: /backup
+
+          volumes:
+            - name: backup-secrets-source
+              csi:
+                driver: secrets-store.csi.k8s.io
+                readOnly: true
+                volumeAttributes:
+                  secretProviderClass: mongodb-backup-secrets
+
+            - name: backup-secrets-runtime
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+
+            - name: backup-storage
+              emptyDir:
+                sizeLimit: 20Gi
