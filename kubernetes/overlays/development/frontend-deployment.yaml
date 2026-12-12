@@ -1,0 +1,80 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: career-canvas-frontend
+  namespace: career-canvas-dev
+  labels:
+    app.kubernetes.io/name: career-canvas
+    app.kubernetes.io/component: frontend
+    app.kubernetes.io/part-of: deployops
+
+spec:
+  replicas: 1 # Development replica count
+
+  # Identify frontend pods
+  selector:
+    matchLabels:
+      app: career-canvas-frontend
+
+  template:
+    metadata:
+      labels:
+        app: career-canvas-frontend
+        app.kubernetes.io/name: career-canvas
+        app.kubernetes.io/component: frontend
+
+    spec:
+      containers:
+        - name: frontend
+
+          # React application served by Nginx
+          image: 240071959710.dkr.ecr.ap-south-1.amazonaws.com/career-canvas-frontend:dev-e44ecf0
+          imagePullPolicy: IfNotPresent
+
+          # Nginx unprivileged HTTP port
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+
+          # Check frontend availability
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+          # Development resource limits
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+
+          # Restrict container privileges
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
