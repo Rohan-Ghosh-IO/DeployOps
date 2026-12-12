@@ -1,0 +1,40 @@
+
+# Public ALB Ingress for Career Canvas development.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: career-canvas-frontend
+  namespace: career-canvas-dev
+  labels:
+    app.kubernetes.io/name: career-canvas
+    app.kubernetes.io/component: ingress
+    app.kubernetes.io/part-of: deployops
+
+  annotations:
+    # Create an internet-facing Application Load Balancer.
+    alb.ingress.kubernetes.io/scheme: internet-facing
+
+    # Register Kubernetes pod IPs directly as ALB targets.
+    alb.ingress.kubernetes.io/target-type: ip
+
+    # Start with HTTP; HTTPS and ACM can be added later.
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80}]'
+
+    # Use the frontend Nginx health endpoint.
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/success-codes: "200"
+
+spec:
+  ingressClassName: alb
+
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
