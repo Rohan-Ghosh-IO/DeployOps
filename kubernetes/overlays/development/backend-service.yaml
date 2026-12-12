@@ -1,0 +1,25 @@
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: career-canvas-dev
+  labels:
+    app.kubernetes.io/name: career-canvas
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: deployops
+
+spec:
+  # Internal-only access within Kubernetes
+  type: ClusterIP
+
+  # Select backend application pods
+  selector:
+    app: career-canvas-backend
+
+  # Expose the Express API internally
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      protocol: TCP

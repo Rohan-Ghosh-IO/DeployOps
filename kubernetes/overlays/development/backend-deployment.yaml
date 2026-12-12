@@ -1,0 +1,119 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: career-canvas-backend
+  namespace: career-canvas-dev
+  labels:
+    app.kubernetes.io/name: career-canvas
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: deployops
+
+spec:
+  replicas: 1 # Development replica count
+
+  # Identify backend pods managed by this Deployment
+  selector:
+    matchLabels:
+      app: career-canvas-backend
+
+  template:
+    metadata:
+      labels:
+        app: career-canvas-backend
+        app.kubernetes.io/name: career-canvas
+        app.kubernetes.io/component: backend
+
+    spec:
+      # AWS Pod Identity service account
+      serviceAccountName: career-canvas-dev-sa
+
+      # Run the container without root privileges
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+      containers:
+        - name: backend
+
+          # Backend image published to private ECR
+          image: 240071959710.dkr.ecr.ap-south-1.amazonaws.com/career-canvas-backend:dev-d027e7b
+          imagePullPolicy: IfNotPresent
+
+          # Express API port
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+
+          # Application runtime configuration
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: PORT
+              value: "8000"
+            - name: APP_SECRET_DIR
+              value: "/mnt/secrets-store"
+            - name: MONGO_SECRET_DIR
+              value: "/mnt/secrets-store"
+
+          # Mount AWS Secrets Manager credentials
+          volumeMounts:
+            - name: application-secrets
+              mountPath: /mnt/secrets-store
+              readOnly: true
+
+          # Allow time for initial database connection
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+
+          # Route traffic only to ready containers
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+          # Restart an unhealthy container
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+          # Development resource limits
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+          # Restrict container privileges
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - ALL
+
+      # CSI volume backed by AWS Secrets Manager
+      volumes:
+        - name: application-secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: career-canvas-dev-secrets
