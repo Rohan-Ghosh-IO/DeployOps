@@ -9,6 +9,7 @@ import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import mongoSanitize from "express-mongo-sanitize";
 import morgan from "morgan";
+import { readFileSync } from "node:fs";
 
 // Import existing Career Canvas API routes
 import userRoute from "./backend/routes/user.route.js";
@@ -21,6 +22,36 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 8000;
+
+// Build MongoDB URI using existing environment variable
+// or credentials mounted by Secrets Store CSI Driver.
+const buildMongoUri = () => {
+    // Preserve existing Docker configuration
+    if (process.env.MONGO_URI) {
+        return process.env.MONGO_URI;
+    }
+
+    // Kubernetes CSI-mounted secret directory
+    const secretDir =
+        process.env.MONGO_SECRET_DIR || "/mnt/secrets-store";
+
+    const readSecret = (filename) =>
+        readFileSync(`${secretDir}/${filename}`, "utf8").trim();
+
+    const username = encodeURIComponent(readSecret("username"));
+    const password = encodeURIComponent(readSecret("password"));
+    const database = encodeURIComponent(readSecret("database"));
+    const authSource = encodeURIComponent(readSecret("authSource"));
+
+    // MongoDB replica-set members inside Kubernetes
+    const hosts = [
+        "mongodb-0.mongodb-headless.mongodb.svc.cluster.local:27017",
+        "mongodb-1.mongodb-headless.mongodb.svc.cluster.local:27017",
+        "mongodb-2.mongodb-headless.mongodb.svc.cluster.local:27017"
+    ].join(",");
+
+    return `mongodb://${username}:${password}@${hosts}/${database}?authSource=${authSource}&replicaSet=rs0`;
+};
 
 // CORS configuration
 const corsOptions = {
@@ -102,13 +133,18 @@ app.use("/api/v1/job", jobRoute);
 app.use("/api/v1/application", applicationRoute);
 
 // Connect to database before accepting requests
-connectDB()
-    .then(() => {
-        app.listen(PORT, "0.0.0.0", () => {
-            console.log(`Career Canvas API running on port ${PORT}`);
-        });
-    })
-    .catch((error) => {
-        console.error("MongoDB connection failed:", error);
-        process.exit(1);
+try {
+    process.env.MONGO_URI = buildMongoUri();
+
+    console.log("MongoDB connection configuration loaded.");
+
+    await connectDB();
+
+    app.listen(PORT, "0.0.0.0", () => {
+        console.log(`Career Canvas API running on port ${PORT}`);
     });
+} catch (error) {
+    // Never log the MongoDB URI or secret values
+    console.error("Backend startup failed:", error.message);
+    process.exit(1);
+}
