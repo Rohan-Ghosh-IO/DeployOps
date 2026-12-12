@@ -1,59 +1,111 @@
+import swaggerUi from "swagger-ui-express";
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import cookieParser from "cookie-parser";
-import swaggerUi from "swagger-ui-express";
-import swaggerSpec from "./backend/utils/swagger.js";
-import connectDB from "./backend/utils/db.js";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
 import mongoSanitize from "express-mongo-sanitize";
 import morgan from "morgan";
 import { readFileSync } from "node:fs";
 
-// Import existing Career Canvas API routes
-import userRoute from "./backend/routes/user.route.js";
-import companyRoute from "./backend/routes/company.route.js";
-import jobRoute from "./backend/routes/job.route.js";
-import applicationRoute from "./backend/routes/application.route.js";
-
-// Load environment variables injected into the container
+// Load environment variables from .env when available.
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 8000;
 
-// Build MongoDB URI using existing environment variable
-// or credentials mounted by Secrets Store CSI Driver.
+// --------------------------------------------------
+// Application secrets
+// --------------------------------------------------
+
+const loadApplicationSecrets = () => {
+    const secretDir =
+        process.env.APP_SECRET_DIR || "/mnt/secrets-store";
+
+    const secretNames = [
+        "JWT_SECRET_KEY",
+        "CLOUD_NAME",
+        "CLOUDINARY_API_KEY",
+        "CLOUDINARY_API_SECRET"
+    ];
+
+    for (const name of secretNames) {
+        // Preserve existing environment variables for Docker deployments.
+        if (!process.env[name]) {
+            process.env[name] = readFileSync(
+                `${secretDir}/${name}`,
+                "utf8"
+            ).trim();
+        }
+    }
+};
+
+// Load application credentials before importing backend modules.
+// Cloudinary reads its credentials during module initialization.
+loadApplicationSecrets();
+
+// --------------------------------------------------
+// Dynamically import backend modules after secrets load
+// --------------------------------------------------
+
+const [
+    { default: swaggerSpec },
+    { default: connectDB },
+    { default: userRoute },
+    { default: companyRoute },
+    { default: jobRoute },
+    { default: applicationRoute }
+] = await Promise.all([
+    import("./backend/utils/swagger.js"),
+    import("./backend/utils/db.js"),
+    import("./backend/routes/user.route.js"),
+    import("./backend/routes/company.route.js"),
+    import("./backend/routes/job.route.js"),
+    import("./backend/routes/application.route.js")
+]);
+
+// --------------------------------------------------
+// MongoDB connection configuration
+// --------------------------------------------------
+
 const buildMongoUri = () => {
-    // Preserve existing Docker configuration
+    // Preserve existing Docker configuration.
     if (process.env.MONGO_URI) {
         return process.env.MONGO_URI;
     }
 
-    // Kubernetes CSI-mounted secret directory
     const secretDir =
         process.env.MONGO_SECRET_DIR || "/mnt/secrets-store";
 
     const readSecret = (filename) =>
-        readFileSync(`${secretDir}/${filename}`, "utf8").trim();
+        readFileSync(
+            `${secretDir}/${filename}`,
+            "utf8"
+        ).trim();
 
     const username = encodeURIComponent(readSecret("username"));
     const password = encodeURIComponent(readSecret("password"));
     const database = encodeURIComponent(readSecret("database"));
     const authSource = encodeURIComponent(readSecret("authSource"));
 
-    // MongoDB replica-set members inside Kubernetes
+    // MongoDB replica-set members inside Kubernetes.
     const hosts = [
         "mongodb-0.mongodb-headless.mongodb.svc.cluster.local:27017",
         "mongodb-1.mongodb-headless.mongodb.svc.cluster.local:27017",
         "mongodb-2.mongodb-headless.mongodb.svc.cluster.local:27017"
     ].join(",");
 
-    return `mongodb://${username}:${password}@${hosts}/${database}?authSource=${authSource}&replicaSet=rs0`;
+    return (
+        `mongodb://${username}:${password}@${hosts}/${database}` +
+        `?authSource=${authSource}&replicaSet=rs0`
+    );
 };
 
+// --------------------------------------------------
 // CORS configuration
+// --------------------------------------------------
+
 const corsOptions = {
     origin: [
         "http://localhost:5173",
@@ -69,12 +121,18 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 
+// --------------------------------------------------
 // Request parsing and cookies
+// --------------------------------------------------
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
+// --------------------------------------------------
 // Security headers
+// --------------------------------------------------
+
 app.use(
     helmet({
         contentSecurityPolicy: {
@@ -97,10 +155,16 @@ app.use(
     })
 );
 
+// --------------------------------------------------
 // MongoDB query sanitization
+// --------------------------------------------------
+
 app.use(mongoSanitize());
 
+// --------------------------------------------------
 // Rate limiting
+// --------------------------------------------------
+
 app.use(
     rateLimit({
         windowMs: 15 * 60 * 1000,
@@ -112,10 +176,16 @@ app.use(
     })
 );
 
+// --------------------------------------------------
 // HTTP request logging
+// --------------------------------------------------
+
 app.use(morgan("combined"));
 
-// Health endpoint for Docker and Kubernetes probes
+// --------------------------------------------------
+// Health endpoint
+// --------------------------------------------------
+
 app.get("/health", (req, res) => {
     res.status(200).json({
         status: "healthy",
@@ -123,28 +193,43 @@ app.get("/health", (req, res) => {
     });
 });
 
+// --------------------------------------------------
 // Swagger documentation
-app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+// --------------------------------------------------
 
+app.use(
+    "/api-docs",
+    swaggerUi.serve,
+    swaggerUi.setup(swaggerSpec)
+);
+
+// --------------------------------------------------
 // API routes
+// --------------------------------------------------
+
 app.use("/api/v1/user", userRoute);
 app.use("/api/v1/company", companyRoute);
 app.use("/api/v1/job", jobRoute);
 app.use("/api/v1/application", applicationRoute);
 
-// Connect to database before accepting requests
+// --------------------------------------------------
+// Database connection and server startup
+// --------------------------------------------------
+
 try {
     process.env.MONGO_URI = buildMongoUri();
 
     console.log("MongoDB connection configuration loaded.");
+    console.log("Application credentials loaded.");
 
+    // Connect to MongoDB before accepting requests.
     await connectDB();
 
     app.listen(PORT, "0.0.0.0", () => {
         console.log(`Career Canvas API running on port ${PORT}`);
     });
 } catch (error) {
-    // Never log the MongoDB URI or secret values
+    // Never log secret values or the MongoDB connection URI.
     console.error("Backend startup failed:", error.message);
     process.exit(1);
 }
