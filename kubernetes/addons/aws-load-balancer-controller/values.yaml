@@ -1,0 +1,17 @@
+# EKS cluster where the controller will operate.
+clusterName: deployops-eks
+
+# Use the chart-managed webhook certificates.
+# cert-manager is not required for this installation.
+enableCertManager: false
+
+# AWS region containing the EKS cluster and its VPC.
+region: ap-south-1
+
+# Use the dedicated Kubernetes ServiceAccount.
+serviceAccount:
+  create: true
+  name: aws-load-balancer-controller
+
+# VPC in which the controller will provision load balancers.
+vpcId: vpc-01c305ed06a0fb281
