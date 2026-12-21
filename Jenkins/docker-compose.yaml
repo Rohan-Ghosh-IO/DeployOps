@@ -1,0 +1,27 @@
+
+services:
+  jenkins:
+    # Official Jenkins LTS image with Java 21 support.
+    image: jenkins/jenkins:lts-jdk21
+
+    # Fixed container name for easier management.
+    container_name: deployops-jenkins
+
+    # Automatically restart Jenkins unless manually stopped.
+    restart: unless-stopped
+
+    ports:
+      # Jenkins web interface: http://localhost:8081
+      - "8081:8080"
+
+      # Port used for Jenkins inbound agent connections.
+      - "50000:50000"
+
+    volumes:
+      # Persist Jenkins configuration, jobs, plugins, and build history.
+      - jenkins_home:/var/jenkins_home
+
+volumes:
+  # Named Docker volume retained across container restarts and recreation.
+  jenkins_home:
+    name: deployops-jenkins-home
