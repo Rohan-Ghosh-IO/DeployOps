@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: career-canvas-local
+  labels:
+    app.kubernetes.io/name: career-canvas
+    app.kubernetes.io/component: frontend
+    app.kubernetes.io/part-of: deployops
+
+spec:
+  type: ClusterIP
+
+  selector:
+    app: career-canvas-frontend
+
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

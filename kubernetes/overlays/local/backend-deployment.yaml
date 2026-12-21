@@ -1,0 +1,82 @@
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: career-canvas-backend
+  namespace: career-canvas-local
+  labels:
+    app.kubernetes.io/name: career-canvas
+    app.kubernetes.io/component: backend
+    app.kubernetes.io/part-of: deployops
+
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: career-canvas-backend
+
+  template:
+    metadata:
+      labels:
+        app: career-canvas-backend
+        app.kubernetes.io/name: career-canvas
+        app.kubernetes.io/component: backend
+
+    spec:
+      containers:
+        - name: backend
+          image: deployops-career-canvas-backend:dev-d027e7b
+          imagePullPolicy: Never
+
+          ports:
+            - name: http
+              containerPort: 8000
+              protocol: TCP
+
+          envFrom:
+            - secretRef:
+                name: career-canvas-local-secrets
+
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: PORT
+              value: "8000"
+
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
