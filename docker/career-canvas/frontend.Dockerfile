@@ -25,7 +25,7 @@ RUN npm run build
 FROM nginxinc/nginx-unprivileged:alpine AS production
 
 # Nginx unprivileged image listens on port 8080
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=nginxconfig nginx.conf /etc/nginx/conf.d/default.conf
 
 # Copy React production build
 COPY --from=builder /app/dist /usr/share/nginx/html
