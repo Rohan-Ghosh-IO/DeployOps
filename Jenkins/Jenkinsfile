@@ -1,0 +1,40 @@
+pipeline {
+    // Run the pipeline using any available Jenkins executor.
+    agent any
+
+    options {
+        // Add timestamps to console output for easier troubleshooting.
+        timestamps()
+
+        // Prevent overlapping deployments from this pipeline.
+        disableConcurrentBuilds()
+    }
+
+    stages {
+        stage('Source Checkout') {
+            steps {
+                // Retrieve the configured DeployOps Git repository.
+                checkout scm
+
+                // Confirm that source code checkout completed.
+                echo 'DeployOps repository checkout completed.'
+            }
+        }
+
+        stage('Environment Information') {
+            steps {
+                // Display the current Jenkins job and build information.
+                echo "Job: ${env.JOB_NAME}"
+                echo "Build Number: ${env.BUILD_NUMBER}"
+                echo 'Target Environment: Local Development (KIND)'
+            }
+        }
+    }
+
+    post {
+        // Execute this block regardless of pipeline success or failure.
+        always {
+            echo 'Career Canvas development pipeline execution finished.'
+        }
+    }
+}
