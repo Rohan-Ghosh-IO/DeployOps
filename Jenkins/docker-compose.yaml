@@ -1,8 +1,10 @@
 
 services:
   jenkins:
-    # Official Jenkins LTS image with Java 21 support.
-    image: jenkins/jenkins:lts-jdk21
+    # Build the custom Jenkins image containing Docker, kubectl, and KIND CLIs.
+    build:
+      context: .
+      dockerfile: Dockerfile
 
     # Fixed container name for easier management.
     container_name: deployops-jenkins
@@ -17,11 +19,32 @@ services:
       # Port used for Jenkins inbound agent connections.
       - "50000:50000"
 
+    environment:
+      # Tell kubectl to use the dedicated local KIND cluster credentials.
+      KUBECONFIG: /run/secrets/kubeconfig
+
     volumes:
       # Persist Jenkins configuration, jobs, plugins, and build history.
       - jenkins_home:/var/jenkins_home
 
+      # Allow Jenkins CLI tools to communicate with Docker Desktop.
+      # WARNING: Docker socket access grants powerful host-level control.
+      - /var/run/docker.sock:/var/run/docker.sock
+
+      # Mount Kubernetes credentials as read-only.
+      - ./kubeconfig:/run/secrets/kubeconfig:ro
+
+    networks:
+      # Connect Jenkins to the existing KIND network.
+      - kind
+
 volumes:
-  # Named Docker volume retained across container restarts and recreation.
+  # Named Docker volume retained across container rebuilds and restarts.
   jenkins_home:
     name: deployops-jenkins-home
+
+networks:
+  # Reuse KIND's existing Docker network; do not create another network.
+  kind:
+    external: true
+    name: kind

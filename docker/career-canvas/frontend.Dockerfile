@@ -24,8 +24,8 @@ RUN npm run build
 # Stage 2: Serve application using non-root Nginx
 FROM nginxinc/nginx-unprivileged:alpine AS production
 
-# Nginx unprivileged image listens on port 8080
-COPY --from=nginxconfig nginx.conf /etc/nginx/conf.d/default.conf
+# Copy the Nginx configuration from the Docker build-context root.
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 # Copy React production build
 COPY --from=builder /app/dist /usr/share/nginx/html
