@@ -9,9 +9,14 @@ pipeline {
         // Prevent overlapping deployments from this pipeline.
         disableConcurrentBuilds()
     }
-
+    
+    environment {
+    CAREER_CANVAS_REPO = 'https://github.com/Rohan-Ghosh-IO/Career_Canvas-Project.git'
+    CAREER_CANVAS_BRANCH = 'development'
+    }
+    
     stages {
-        stage('Source Checkout') {
+        stage('DeployOps Source Checkout') {
             steps {
                 // Retrieve the configured DeployOps Git repository.
                 checkout scm
@@ -20,6 +25,15 @@ pipeline {
                 echo 'DeployOps repository checkout completed.'
             }
         }
+
+        stage('Career Canvas Source Checkout') {
+    steps {
+        dir('career-canvas-source') {
+            git branch: "${env.CAREER_CANVAS_BRANCH}",
+                url: "${env.CAREER_CANVAS_REPO}"
+        }
+    }
+}
 
         stage('Environment Information') {
             steps {
