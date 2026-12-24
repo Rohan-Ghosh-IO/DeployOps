@@ -33,7 +33,71 @@ pipeline {
                 url: "${env.CAREER_CANVAS_REPO}"
         }
     }
-}
+ }
+       
+       stage('Prepare Docker Build Context') {
+    steps {
+        // Prepare backend and frontend files for Docker builds.
+        sh 'bash scripts/prepare-career-canvas-context.sh'
+    }
+ }
+
+       stage('Build Docker Images') {
+    steps {
+        // Build the backend image using the prepared context.
+        sh '''
+            docker build \
+                -f docker/career-canvas/backend.Dockerfile \
+                -t deployops-career-canvas-backend:local \
+                .build-context
+        '''
+
+        // Build the frontend image using the prepared context.
+        sh '''
+            docker build \
+                -f docker/career-canvas/frontend.Dockerfile \
+                --build-arg VITE_API_BASE_URL=/api/v1 \
+                -t deployops-career-canvas-frontend:local \
+                .build-context
+        '''
+    }
+  }
+      
+    stage('Load Images into KIND') {
+    steps {
+        // Make the locally built images available to the KIND nodes.
+        sh '''
+            kind load docker-image deployops-career-canvas-backend:local --name deployops
+            kind load docker-image deployops-career-canvas-frontend:local --name deployops
+        '''
+    }
+  }
+
+    stage('Deploy to KIND') {
+            steps {
+                // Apply only the local Career Canvas overlay to the dedicated KIND cluster.
+                sh 'kubectl --context kind-deployops apply -k kubernetes/overlays/local'
+            }
+        }
+    
+    
+    stage('Verify Deployment Rollout') {
+            steps {
+                // Wait until the backend deployment successfully rolls out.
+                sh '''
+                    kubectl --context kind-deployops \
+                        rollout status deployment/career-canvas-backend \
+                        -n career-canvas-local --timeout=180s
+                '''
+
+                // Wait until the frontend deployment successfully rolls out.
+                sh '''
+                    kubectl --context kind-deployops \
+                        rollout status deployment/career-canvas-frontend \
+                        -n career-canvas-local --timeout=180s
+                '''
+            }
+        }
 
         stage('Environment Information') {
             steps {
