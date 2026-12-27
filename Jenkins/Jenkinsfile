@@ -77,10 +77,20 @@ pipeline {
             steps {
                 // Apply only the local Career Canvas overlay to the dedicated KIND cluster.
                 sh 'kubectl --context kind-deployops apply -k kubernetes/overlays/local'
+
+                sh '''
+    kubectl --context kind-deployops \
+        rollout restart deployment/career-canvas-backend \
+        -n career-canvas-local
+
+    kubectl --context kind-deployops \
+        rollout restart deployment/career-canvas-frontend \
+        -n career-canvas-local
+'''
             }
         }
     
-    
+
     stage('Verify Deployment Rollout') {
             steps {
                 // Wait until the backend deployment successfully rolls out.
@@ -95,6 +105,78 @@ pipeline {
                     kubectl --context kind-deployops \
                         rollout status deployment/career-canvas-frontend \
                         -n career-canvas-local --timeout=180s
+                '''
+            }
+        }
+
+        stage('Verify Application HTTP Health') {
+            steps {
+                sh '''
+                    set -eu
+
+                    echo "Checking backend HTTP health..."
+
+                    kubectl --context kind-deployops \
+                        port-forward \
+                        -n career-canvas-local \
+                        svc/backend 18000:8000 \
+                        >/tmp/backend-port-forward.log 2>&1 &
+                    BACKEND_PF_PID=$!
+                    FRONTEND_PF_PID=0
+
+cleanup() {
+    kill "$BACKEND_PF_PID" 2>/dev/null || true
+
+    if [ "$FRONTEND_PF_PID" -ne 0 ]; then
+        kill "$FRONTEND_PF_PID" 2>/dev/null || true
+    fi
+}
+                    trap cleanup EXIT
+
+                    BACKEND_READY=false
+                    for i in $(seq 1 30); do
+                        if curl --silent --fail \
+                            http://127.0.0.1:18000/health >/dev/null; then
+                            BACKEND_READY=true
+                            break
+                        fi
+                        sleep 2
+                    done
+
+                    if [ "$BACKEND_READY" != "true" ]; then
+                        cat /tmp/backend-port-forward.log
+                        echo "Backend HTTP health check failed."
+                        exit 1
+                    fi
+
+                    echo "Backend HTTP health check passed."
+
+                    echo "Checking frontend HTTP health..."
+
+                    kubectl --context kind-deployops \
+                        port-forward \
+                        -n career-canvas-local \
+                        svc/frontend 18080:80 \
+                        >/tmp/frontend-port-forward.log 2>&1 &
+                    FRONTEND_PF_PID=$!
+
+                    FRONTEND_READY=false
+                    for i in $(seq 1 30); do
+                        if curl --silent --fail \
+                            http://127.0.0.1:18080/health >/dev/null; then
+                            FRONTEND_READY=true
+                            break
+                        fi
+                        sleep 2
+                    done
+
+                    if [ "$FRONTEND_READY" != "true" ]; then
+                        cat /tmp/frontend-port-forward.log
+                        echo "Frontend HTTP health check failed."
+                        exit 1
+                    fi
+
+                    echo "Frontend HTTP health check passed."
                 '''
             }
         }
