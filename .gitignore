@@ -40,3 +40,9 @@ Thumbs.db
 
 # Temporary Docker build context
 .build-context/
+
+# DeployOps runtime signals and watcher state
+.deployops-runtime/
+
+# DeployOps runtime signals and watcher state
+.deployops-runtime/
