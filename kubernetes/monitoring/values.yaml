@@ -1,0 +1,28 @@
+﻿collectors:
+  alloy:
+    presets:
+      - large
+      - root
+      - host-network
+      - host-storage
+      - host-cgroup
+      - clustered
+      - service-discovery
+      - filesystem-log-reader
+      - daemonset
+      - otel-receiver
+    extraService:
+      enabled: true
+      name: otel-receiver
+
+telemetryServices:
+  node-exporter:
+    deploy: true
+  kube-state-metrics:
+    deploy: true
+  beyla:
+    deploy: false
+  opencost:
+    deploy: false
+  sdkInjector:
+    deploy: false
