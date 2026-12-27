@@ -1,6 +1,11 @@
 pipeline {
     // Run the pipeline using any available Jenkins executor.
     agent any
+    
+    // Check the Career Canvas source repository every 5 minutes.
+    triggers {
+        pollSCM('H/5 * * * *')
+    }
 
     options {
         // Add timestamps to console output for easier troubleshooting.
@@ -19,7 +24,7 @@ pipeline {
         stage('DeployOps Source Checkout') {
             steps {
                 // Retrieve the configured DeployOps Git repository.
-                checkout scm
+                checkout changelog: false, poll: false, scm: scm
 
                 // Confirm that source code checkout completed.
                 echo 'DeployOps repository checkout completed.'
@@ -191,10 +196,29 @@ cleanup() {
         }
     }
 
-    post {
-        // Execute this block regardless of pipeline success or failure.
-        always {
-            echo 'Career Canvas development pipeline execution finished.'
+   post {
+    // Notify the Windows watcher only after a successful deployment.
+    success {
+        script {
+            try {
+                sh '''
+                    printf '%s|%s\\n' "$BUILD_NUMBER" "$JOB_NAME" \
+                        > /run/deployops-runtime/.successful-build.tmp
+
+                    mv /run/deployops-runtime/.successful-build.tmp \
+                        /run/deployops-runtime/successful-build.txt
+                '''
+
+                echo 'Successful deployment signal sent to Windows.'
+            } catch (err) {
+                echo "WARNING: Deployment succeeded, but the Windows notification failed: ${err}"
+            }
         }
     }
+
+    // Execute this block regardless of pipeline success or failure.
+    always {
+        echo 'Career Canvas development pipeline execution finished.'
+    }
+}
 }
