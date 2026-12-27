@@ -33,6 +33,9 @@ services:
 
       # Mount Kubernetes credentials as read-only.
       - ./kubeconfig:/run/secrets/kubeconfig:ro
+           
+      # Share runtime build signals with the Windows host.
+      - ../.deployops-runtime:/run/deployops-runtime
 
     networks:
       # Connect Jenkins to the existing KIND network.
